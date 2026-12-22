@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="LabeledInputView">
+        <attr name="livHint" format="string" />
+        <attr name="android:inputType" />
+    </declare-styleable>
+
+    <declare-styleable name="DashboardStatCardView">
+        <attr name="dscTitle" format="string" />
+        <attr name="dscValue" format="string" />
+        <attr name="dscIcon" format="reference" />
+    </declare-styleable>
+</resources>

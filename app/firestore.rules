@@ -1,0 +1,47 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && currentUserDoc().data.role == 'admin');
+    }
+
+    function isActiveUser() {
+      return isSignedIn() &&
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && currentUserDoc().data.status == 'active');
+    }
+
+    match /users/{uid} {
+      allow create: if isSignedIn() && request.auth.uid == uid &&
+        request.resource.data.uid == uid &&
+        request.resource.data.role == 'guest' &&
+        request.resource.data.status == 'active';
+
+      allow read: if isOwner(uid) || (isActiveUser() && isAdmin());
+
+      allow update: if (isOwner(uid) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'email', 'role', 'status'])) ||
+        (isActiveUser() && isAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']));
+
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
