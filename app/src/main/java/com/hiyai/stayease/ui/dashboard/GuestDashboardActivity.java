@@ -6,6 +6,15 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.FrameLayout;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.hiyai.stayease.data.BookingDataSource;
+import com.hiyai.stayease.data.RoomDataSource;
+import com.hiyai.stayease.model.Booking;
+import com.hiyai.stayease.model.Room;
+import com.hiyai.stayease.ui.common.BookingAdapter;
+import com.hiyai.stayease.ui.common.RoomAdapter;
 import android.widget.TextView;
 import com.hiyai.stayease.ui.common.ToastUtil;
 
@@ -32,13 +41,19 @@ public class GuestDashboardActivity extends AppCompatActivity {
     private UserModel currentUser;
     private FrameLayout contentContainer;
     private UserFirestoreDataSource firestoreDataSource;
+    private RoomDataSource roomDataSource;
+    private BookingDataSource bookingDataSource;
     private ListenerRegistration userProfileListener;
+    private ListenerRegistration roomsListener;
+    private ListenerRegistration bookingsListener;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         authRepository = new AuthRepository(this);
         firestoreDataSource = new UserFirestoreDataSource();
+        roomDataSource = new RoomDataSource();
+        bookingDataSource = new BookingDataSource();
         currentUser = authRepository.getCurrentUser();
 
         if (!RoleGuard.enforceRole(this, currentUser, UserRole.GUEST)) {
@@ -94,20 +109,111 @@ public class GuestDashboardActivity extends AppCompatActivity {
 
     private void showRoomsTab() {
         contentContainer.removeAllViews();
-        View view = getLayoutInflater().inflate(R.layout.tab_common_empty, contentContainer, false);
-        EmptyStateView emptyState = view.findViewById(R.id.emptyState);
-        emptyState.setTitle("Room Catalog");
-        emptyState.setMessage("Room catalog arrives in Week 2.");
-        emptyState.setAction("Refresh", v -> ToastUtil.showSuccess(this, "Refreshed"));
+        View view = getLayoutInflater().inflate(R.layout.tab_guest_rooms, contentContainer, false);
+        
+        RecyclerView recycler = view.findViewById(R.id.recyclerViewRooms);
+        EmptyStateView emptyState = view.findViewById(R.id.emptyStateView);
+        
+        recycler.setLayoutManager(new LinearLayoutManager(this));
+        RoomAdapter adapter = new RoomAdapter(room -> {
+            Intent intent = new Intent(this, RoomDetailActivity.class);
+            intent.putExtra("roomId", room.getRoomId());
+            startActivity(intent);
+        });
+        recycler.setAdapter(adapter);
+
+        if (roomsListener != null) {
+            roomsListener.remove();
+        }
+        roomsListener = roomDataSource.listenToRooms(false, new RoomDataSource.RoomsCallback() {
+            @Override
+            public void onRoomsLoaded(java.util.List<Room> rooms) {
+                if (isFinishing() || isDestroyed()) return;
+                adapter.setRooms(rooms);
+                if (rooms.isEmpty()) {
+                    recycler.setVisibility(View.GONE);
+                    emptyState.setVisibility(View.VISIBLE);
+                    emptyState.setTitle("No Rooms Available");
+                    emptyState.setMessage("We currently have no rooms available for booking.");
+                } else {
+                    recycler.setVisibility(View.VISIBLE);
+                    emptyState.setVisibility(View.GONE);
+                }
+            }
+
+            @Override
+            public void onError(String error) {
+                if (isFinishing() || isDestroyed()) return;
+                ToastUtil.showError(GuestDashboardActivity.this, error);
+            }
+        });
+
         contentContainer.addView(view);
     }
 
     private void showBookingsTab() {
         contentContainer.removeAllViews();
-        View view = getLayoutInflater().inflate(R.layout.tab_common_empty, contentContainer, false);
-        EmptyStateView emptyState = view.findViewById(R.id.emptyState);
-        emptyState.setTitle("No Bookings");
-        emptyState.setMessage("You have not made any bookings yet.");
+        View view = getLayoutInflater().inflate(R.layout.tab_guest_bookings, contentContainer, false);
+        
+        RecyclerView recycler = view.findViewById(R.id.recyclerViewBookings);
+        EmptyStateView emptyState = view.findViewById(R.id.emptyStateView);
+        
+        recycler.setLayoutManager(new LinearLayoutManager(this));
+        BookingAdapter adapter = new BookingAdapter(booking -> {
+            if (Booking.STATUS_PENDING.equals(booking.getStatus())) {
+                new AlertDialog.Builder(this)
+                    .setTitle("Cancel Booking")
+                    .setMessage("Are you sure you want to cancel this booking?")
+                    .setPositiveButton("Yes", (dialog, which) -> {
+                        bookingDataSource.updateBookingStatus(booking.getBookingId(), booking.getRoomId(), Booking.STATUS_CANCELLED, new BookingDataSource.ActionCallback() {
+                            @Override
+                            public void onSuccess() {
+                                if (isFinishing() || isDestroyed()) return;
+                                ToastUtil.showSuccess(GuestDashboardActivity.this, "Booking cancelled.");
+                            }
+                            @Override
+                            public void onError(String error) {
+                                if (isFinishing() || isDestroyed()) return;
+                                ToastUtil.showError(GuestDashboardActivity.this, error);
+                            }
+                        });
+                    })
+                    .setNegativeButton("No", null)
+                    .show();
+            } else {
+                ToastUtil.showError(this, "Only pending bookings can be cancelled.");
+            }
+        });
+        recycler.setAdapter(adapter);
+
+        if (bookingsListener != null) {
+            bookingsListener.remove();
+        }
+        if (currentUser != null) {
+            bookingsListener = bookingDataSource.listenUserBookings(currentUser.getUid(), new BookingDataSource.BookingsCallback() {
+                @Override
+                public void onBookingsLoaded(java.util.List<Booking> bookings) {
+                    if (isFinishing() || isDestroyed()) return;
+                    adapter.setBookings(bookings);
+                    if (bookings.isEmpty()) {
+                        recycler.setVisibility(View.GONE);
+                        emptyState.setVisibility(View.VISIBLE);
+                        emptyState.setTitle("No Bookings");
+                        emptyState.setMessage("You have not made any bookings yet.");
+                    } else {
+                        recycler.setVisibility(View.VISIBLE);
+                        emptyState.setVisibility(View.GONE);
+                    }
+                }
+
+                @Override
+                public void onError(String error) {
+                    if (isFinishing() || isDestroyed()) return;
+                    ToastUtil.showError(GuestDashboardActivity.this, error);
+                }
+            });
+        }
+
         contentContainer.addView(view);
     }
 
@@ -141,6 +247,14 @@ public class GuestDashboardActivity extends AppCompatActivity {
         if (userProfileListener != null) {
             userProfileListener.remove();
             userProfileListener = null;
+        }
+        if (roomsListener != null) {
+            roomsListener.remove();
+            roomsListener = null;
+        }
+        if (bookingsListener != null) {
+            bookingsListener.remove();
+            bookingsListener = null;
         }
     }
 

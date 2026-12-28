@@ -174,10 +174,14 @@ public class AdminDashboardActivity extends AppCompatActivity {
 
     private void showSetupTab() {
         contentContainer.removeAllViews();
-        View view = getLayoutInflater().inflate(R.layout.tab_common_empty, contentContainer, false);
-        EmptyStateView emptyState = view.findViewById(R.id.emptyState);
-        emptyState.setTitle("Hotel Setup");
-        emptyState.setMessage("Property settings start in Week 2.");
+        View view = getLayoutInflater().inflate(R.layout.tab_admin_setup, contentContainer, false);
+        
+        MaterialButton btnManageRooms = view.findViewById(R.id.btnManageRooms);
+        MaterialButton btnManageBookings = view.findViewById(R.id.btnManageBookings);
+        
+        btnManageRooms.setOnClickListener(v -> startActivity(new Intent(this, RoomManagementActivity.class)));
+        btnManageBookings.setOnClickListener(v -> startActivity(new Intent(this, BookingManagementActivity.class)));
+        
         contentContainer.addView(view);
     }
 
