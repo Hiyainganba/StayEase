@@ -10,18 +10,21 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
-    function currentUserDoc() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    // Wrap the exists/get calls to avoid failing fast if the document doesn't exist yet
+    function getUserData() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+        : null;
     }
 
-    function isAdmin() {
-      return isSignedIn() &&
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && currentUserDoc().data.role == 'admin');
+    function hasRole(roleName) {
+      let userData = getUserData();
+      return userData != null && userData.role == roleName;
     }
 
     function isActiveUser() {
-      return isSignedIn() &&
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && currentUserDoc().data.status == 'active');
+      let userData = getUserData();
+      return isSignedIn() && userData != null && userData.status == 'active';
     }
 
     match /users/{uid} {
@@ -30,13 +33,29 @@ service cloud.firestore {
         request.resource.data.role == 'guest' &&
         request.resource.data.status == 'active';
 
-      allow read: if isOwner(uid) || (isActiveUser() && isAdmin());
+      allow read: if isOwner(uid) || (isActiveUser() && hasRole('admin'));
 
       allow update: if (isOwner(uid) &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'email', 'role', 'status'])) ||
-        (isActiveUser() && isAdmin() &&
+        (isActiveUser() && hasRole('admin') &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']));
 
+      allow delete: if false;
+    }
+
+    match /rooms/{roomId} {
+      allow read: if isActiveUser(); // All active users can read rooms, frontend filters out archived for guests
+      allow create, delete: if isActiveUser() && hasRole('admin');
+      allow update: if isActiveUser() && (hasRole('admin') || (hasRole('staff') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])));
+    }
+
+    match /bookings/{bookingId} {
+      allow create: if isActiveUser() && request.resource.data.guestUid == request.auth.uid && request.resource.data.status == 'pending';
+      allow read: if isActiveUser() && (hasRole('admin') || hasRole('staff') || resource.data.guestUid == request.auth.uid);
+      allow update: if isActiveUser() && (
+        hasRole('admin') || hasRole('staff') ||
+        (resource.data.guestUid == request.auth.uid && resource.data.status == 'pending' && request.resource.data.status == 'cancelled' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']))
+      );
       allow delete: if false;
     }
 

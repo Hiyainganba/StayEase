@@ -6,6 +6,15 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.FrameLayout;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.hiyai.stayease.data.BookingDataSource;
+import com.hiyai.stayease.data.RoomDataSource;
+import com.hiyai.stayease.model.Booking;
+import com.hiyai.stayease.model.Room;
+import com.hiyai.stayease.ui.common.BookingAdapter;
+import com.hiyai.stayease.ui.common.RoomAdapter;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
@@ -30,13 +39,19 @@ public class StaffDashboardActivity extends AppCompatActivity {
     private UserModel currentUser;
     private FrameLayout contentContainer;
     private UserFirestoreDataSource firestoreDataSource;
+    private RoomDataSource roomDataSource;
+    private BookingDataSource bookingDataSource;
     private ListenerRegistration userProfileListener;
+    private ListenerRegistration roomsListener;
+    private ListenerRegistration bookingsListener;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         authRepository = new AuthRepository(this);
         firestoreDataSource = new UserFirestoreDataSource();
+        roomDataSource = new RoomDataSource();
+        bookingDataSource = new BookingDataSource();
         currentUser = authRepository.getCurrentUser();
 
         if (!RoleGuard.enforceRole(this, currentUser, UserRole.STAFF)) {
@@ -92,19 +107,133 @@ public class StaffDashboardActivity extends AppCompatActivity {
 
     private void showRoomsTab() {
         contentContainer.removeAllViews();
-        View view = getLayoutInflater().inflate(R.layout.tab_common_empty, contentContainer, false);
-        EmptyStateView emptyState = view.findViewById(R.id.emptyState);
-        emptyState.setTitle("Room Status");
-        emptyState.setMessage("No room status records yet.");
+        View view = getLayoutInflater().inflate(R.layout.tab_guest_rooms, contentContainer, false);
+        
+        RecyclerView recycler = view.findViewById(R.id.recyclerViewRooms);
+        EmptyStateView emptyState = view.findViewById(R.id.emptyStateView);
+        
+        recycler.setLayoutManager(new LinearLayoutManager(this));
+        RoomAdapter adapter = new RoomAdapter(room -> {
+            String[] options = {Room.STATUS_AVAILABLE, Room.STATUS_OCCUPIED, Room.STATUS_MAINTENANCE};
+            String[] displayOptions = {"Available", "Occupied", "Maintenance"};
+            new AlertDialog.Builder(this)
+                .setTitle("Update Room Status")
+                .setItems(displayOptions, (dialog, which) -> {
+                    String newStatus = options[which];
+                    if (!newStatus.equals(room.getStatus())) {
+                        roomDataSource.updateRoomStatus(room.getRoomId(), newStatus, new RoomDataSource.ActionCallback() {
+                            @Override
+                            public void onSuccess() {
+                                if (isFinishing() || isDestroyed()) return;
+                                com.hiyai.stayease.ui.common.ToastUtil.showSuccess(StaffDashboardActivity.this, "Status updated");
+                            }
+                            @Override
+                            public void onError(String error) {
+                                if (isFinishing() || isDestroyed()) return;
+                                com.hiyai.stayease.ui.common.ToastUtil.showError(StaffDashboardActivity.this, error);
+                            }
+                        });
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+        });
+        recycler.setAdapter(adapter);
+
+        if (roomsListener != null) {
+            roomsListener.remove();
+        }
+        roomsListener = roomDataSource.listenToRooms(false, new RoomDataSource.RoomsCallback() {
+            @Override
+            public void onRoomsLoaded(java.util.List<Room> rooms) {
+                if (isFinishing() || isDestroyed()) return;
+                adapter.setRooms(rooms);
+                if (rooms.isEmpty()) {
+                    recycler.setVisibility(View.GONE);
+                    emptyState.setVisibility(View.VISIBLE);
+                    emptyState.setTitle("No Rooms");
+                    emptyState.setMessage("No active rooms found.");
+                } else {
+                    recycler.setVisibility(View.VISIBLE);
+                    emptyState.setVisibility(View.GONE);
+                }
+            }
+
+            @Override
+            public void onError(String error) {
+                if (isFinishing() || isDestroyed()) return;
+                com.hiyai.stayease.ui.common.ToastUtil.showError(StaffDashboardActivity.this, error);
+            }
+        });
         contentContainer.addView(view);
     }
 
     private void showRequestsTab() {
         contentContainer.removeAllViews();
-        View view = getLayoutInflater().inflate(R.layout.tab_common_empty, contentContainer, false);
-        EmptyStateView emptyState = view.findViewById(R.id.emptyState);
-        emptyState.setTitle("Guest Requests");
-        emptyState.setMessage("No guest requests in queue.");
+        View view = getLayoutInflater().inflate(R.layout.tab_guest_bookings, contentContainer, false);
+        
+        RecyclerView recycler = view.findViewById(R.id.recyclerViewBookings);
+        EmptyStateView emptyState = view.findViewById(R.id.emptyStateView);
+        
+        recycler.setLayoutManager(new LinearLayoutManager(this));
+        BookingAdapter adapter = new BookingAdapter(booking -> {
+            String[] options = {Booking.STATUS_APPROVED, Booking.STATUS_CHECKED_IN, Booking.STATUS_CHECKED_OUT, Booking.STATUS_CANCELLED};
+            String[] displayOptions = {"Approve", "Check In", "Check Out", "Cancel"};
+            new AlertDialog.Builder(this)
+                .setTitle("Update Booking Status")
+                .setItems(displayOptions, (dialog, which) -> {
+                    String newStatus = options[which];
+                    if (!newStatus.equals(booking.getStatus())) {
+                        bookingDataSource.updateBookingStatus(booking.getBookingId(), booking.getRoomId(), newStatus, new BookingDataSource.ActionCallback() {
+                            @Override
+                            public void onSuccess() {
+                                if (isFinishing() || isDestroyed()) return;
+                                com.hiyai.stayease.ui.common.ToastUtil.showSuccess(StaffDashboardActivity.this, "Booking updated");
+                            }
+                            @Override
+                            public void onError(String error) {
+                                if (isFinishing() || isDestroyed()) return;
+                                com.hiyai.stayease.ui.common.ToastUtil.showError(StaffDashboardActivity.this, error);
+                            }
+                        });
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+        });
+        recycler.setAdapter(adapter);
+
+        if (bookingsListener != null) {
+            bookingsListener.remove();
+        }
+        bookingsListener = bookingDataSource.listenAllBookings(new BookingDataSource.BookingsCallback() {
+            @Override
+            public void onBookingsLoaded(java.util.List<Booking> bookings) {
+                if (isFinishing() || isDestroyed()) return;
+                java.util.List<Booking> activeBookings = new java.util.ArrayList<>();
+                for (Booking b : bookings) {
+                    if (Booking.STATUS_PENDING.equals(b.getStatus()) || Booking.STATUS_APPROVED.equals(b.getStatus()) || Booking.STATUS_CHECKED_IN.equals(b.getStatus())) {
+                        activeBookings.add(b);
+                    }
+                }
+                adapter.setBookings(activeBookings);
+                if (activeBookings.isEmpty()) {
+                    recycler.setVisibility(View.GONE);
+                    emptyState.setVisibility(View.VISIBLE);
+                    emptyState.setTitle("No Active Requests");
+                    emptyState.setMessage("There are no pending or active bookings to process.");
+                } else {
+                    recycler.setVisibility(View.VISIBLE);
+                    emptyState.setVisibility(View.GONE);
+                }
+            }
+
+            @Override
+            public void onError(String error) {
+                if (isFinishing() || isDestroyed()) return;
+                com.hiyai.stayease.ui.common.ToastUtil.showError(StaffDashboardActivity.this, error);
+            }
+        });
         contentContainer.addView(view);
     }
 
@@ -138,6 +267,14 @@ public class StaffDashboardActivity extends AppCompatActivity {
         if (userProfileListener != null) {
             userProfileListener.remove();
             userProfileListener = null;
+        }
+        if (roomsListener != null) {
+            roomsListener.remove();
+            roomsListener = null;
+        }
+        if (bookingsListener != null) {
+            bookingsListener.remove();
+            bookingsListener = null;
         }
     }
 

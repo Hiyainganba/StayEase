@@ -59,6 +59,31 @@
             android:name=".ui.admin.UserManagementActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".ui.dashboard.RoomDetailActivity"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.dashboard.CreateBookingActivity"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.admin.RoomManagementActivity"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.admin.AddEditRoomActivity"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.admin.BookingManagementActivity"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
     </application>
 
 </manifest>
